@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "pthread.h"
+#include "board_registry.h"
 #include "csp_commands.h"
 #include "obc_relay_protocol.h"
 #include "obc_ipc.h"
@@ -27,18 +28,7 @@ static int get_time_sync_interval_sec(void)
     return (val > 0) ? val : TIME_SYNC_INTERVAL_SEC;
 }
 
-typedef struct {
-    uint8_t addr;
-    uint8_t cmd_port;
-} time_sync_target_t;
-
-static const time_sync_target_t targets[] = {
-    { ADCS_ADDRESS, ADCS_CMD_PORT },
-    { EPS_ADDRESS, EPS_CMD_PORT },
-    // EPS has no command_handler yet -- harmless no-op until it does
-};
-
-static int send_time_sync_to(uint8_t addr, uint8_t cmd_port, uint32_t seq)
+static void send_time_sync_to(const board_descriptor_t *board, uint32_t seq)
 {
     time_sync_command_t sync = {
         .envelope = { .command_id = CMD_TIME_SYNC, .seq = seq },
@@ -46,13 +36,16 @@ static int send_time_sync_to(uint8_t addr, uint8_t cmd_port, uint32_t seq)
     };
 
     relay_request_t req = { 
-        .dest_addr = addr, 
-        .dest_port = cmd_port,
+        .dest_addr = board->csp_address,
+        .dest_port = board->command_port,
         .length = sizeof(sync) 
     };
 
     memcpy(req.payload, &sync, sizeof(sync));
-    return IPC_send(ROLE_COMMANDS, (const uint8_t *)&req, sizeof(req)) < 0 ? -1 : 0;
+    if (IPC_send(ROLE_COMMANDS, (const uint8_t *)&req, sizeof(req)) < 0) {
+        fprintf(stderr, "[TIME SYNC] Failed to hand sync for %s (node %u port %u) to Commands\n",
+                board->name, (unsigned)req.dest_addr, (unsigned)req.dest_port);
+    }
 }
 
 /* Basically sync is a constant periodic thread that updates */
@@ -77,12 +70,16 @@ void *time_sync_broadcast_thread(void *arg)
     clock_gettime(CLOCK_MONOTONIC, &next);
 
     int interval_sec = get_time_sync_interval_sec();
+    size_t board_count;
+    const board_descriptor_t *boards = board_registry_entries(&board_count);
 
     for (;;) {
         time_health_broadcast_begin();
-        for (size_t i = 0; i < sizeof(targets)/sizeof(targets[0]); i++) {
-            send_time_sync_to(targets[i].addr, targets[i].cmd_port, seq);
-            time_health_broadcast_progress();
+        for (size_t i = 0; i < board_count; ++i) {
+            if (boards[i].services & BOARD_SERVICE_TIME_SYNC) {
+                send_time_sync_to(&boards[i], seq);
+                time_health_broadcast_progress();
+            }
         }
         time_health_broadcast_end();
         seq++;
@@ -137,11 +134,9 @@ void *time_sync_request_thread(void *arg)
         time_sync_request_t req;
         memcpy(&req, buf, sizeof(req));
 
-        for (size_t i=0; i < sizeof(targets)/sizeof(targets[0]); i++) {
-            if (targets[i].addr == req.requester_addr) {
-                send_time_sync_to(targets[i].addr, targets[i].cmd_port, seq++);
-                break;
-            }
+        const board_descriptor_t *board = board_registry_find(req.requester_addr);
+        if (board != NULL && (board->services & BOARD_SERVICE_TIME_SYNC)) {
+            send_time_sync_to(board, seq++);
         }
         time_health_request_progress();
     }

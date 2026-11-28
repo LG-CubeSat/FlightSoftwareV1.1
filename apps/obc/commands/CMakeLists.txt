@@ -16,6 +16,7 @@ target_link_libraries(
     PRIVATE 
         obc_ipc 
         csp_interface 
+        board_registry
         pthread 
         platform
         obc_progress

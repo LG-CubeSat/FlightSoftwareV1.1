@@ -57,7 +57,9 @@ static void *radio_rx_thread(void *arg) {
                 if (env->command_id == CMD_TAKE_PHOTO) {
                     printf("[OBC RADIO RX] Uplink CMD_TAKE_PHOTO -> Forwarding to ROLE_MISSION\n");
                     fflush(stdout);
-                    IPC_send(ROLE_MISSION, payload, payload_len);
+                    if (IPC_send(ROLE_MISSION, payload, payload_len) < 0) {
+                        fprintf(stderr, "[OBC RADIO RX] Failed to hand CMD_TAKE_PHOTO to Mission\n");
+                    }
                 } else {
                     fprintf(stderr, "[OBC RADIO RX] Unknown OBC command ID: %u\n", env->command_id);
                 }
@@ -67,7 +69,14 @@ static void *radio_rx_thread(void *arg) {
             continue;
         }
 
-        // forward over CSP bus (I2C to ADCS)
+        const char *error = relay_board_command_error(dest_addr, dest_port, payload, payload_len);
+        if (error != NULL) {
+            fprintf(stderr, "[OBC RADIO RX] Rejecting node %u port %u: %s\n",
+                    (unsigned)dest_addr, (unsigned)dest_port, error);
+            continue;
+        }
+
+        // Forward over the CSP bus to the destination board.
         csp_conn_t *conn = csp_connect(CSP_PRIO_NORM, dest_addr, dest_port, 1000, CSP_O_NONE);
         if (conn == NULL) {
             fprintf(stderr, "[OBC RADIO RX] Failed to connect to CSP node %u port %u\n", dest_addr, dest_port);
@@ -86,7 +95,8 @@ static void *radio_rx_thread(void *arg) {
         csp_send(conn, csp_pkt);
         csp_close(conn);
 
-        printf("[OBC RADIO RX] Forwarded successfully.\n");
+        printf("[OBC RADIO RX] Handed command for node %u port %u to CSP\n",
+               (unsigned)dest_addr, (unsigned)dest_port);
         fflush(stdout);
     }
     return NULL;

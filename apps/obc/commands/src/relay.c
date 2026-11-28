@@ -6,11 +6,37 @@
 
 #include <csp/csp.h>
 #include "pthread.h"
+#include "board_registry.h"
+#include "csp_commands.h"
 #include "obc_ipc.h"
 #include "obc_relay_protocol.h"
 #include "commands_health.h"
 
 #define RELAY_POLL_TIMEOUT_MS 1000
+
+const char *relay_board_command_error(uint8_t address, uint8_t port,
+                                     const uint8_t *payload, uint16_t length)
+{
+    const board_descriptor_t *board = board_registry_find(address);
+    if (board == NULL || !(board->services & BOARD_SERVICE_COMMAND) || port != board->command_port) {
+        return "destination has no command route on this port";
+    }
+    if (payload == NULL || length < sizeof(command_envelope_t) || length > CSP_BUFFER_SIZE) {
+        return "invalid command payload length";
+    }
+
+    command_envelope_t command;
+    memcpy(&command, payload, sizeof(command));
+    if (command.command_id == CMD_TIME_SYNC &&
+        (!(board->services & BOARD_SERVICE_TIME_SYNC) || length != sizeof(time_sync_command_t))) {
+        return "unsupported or malformed time sync command";
+    }
+    if (command.command_id == CMD_SHUTDOWN &&
+        (!(board->services & BOARD_SERVICE_SHUTDOWN) || length != sizeof(command_envelope_t))) {
+        return "unsupported or malformed shutdown command";
+    }
+    return NULL;
+}
 
 int relay_thread_init()
 {
@@ -54,6 +80,16 @@ void *relay_thread(void *arg)
         
         relay_request_t req;
         memcpy(&req, buf, sizeof(req));
+        const char *error = "length exceeds relay payload capacity";
+        if (req.length <= sizeof(req.payload)) {
+            error = relay_board_command_error(req.dest_addr, req.dest_port, req.payload, req.length);
+        }
+        if (error != NULL) {
+            fprintf(stderr, "[RELAY] Rejecting node %u port %u: %s\n",
+                    (unsigned)req.dest_addr, (unsigned)req.dest_port, error);
+            commands_health_relay_progress();
+            continue;
+        }
 
         printf("[RELAY] DEBUG: got request from role %d -> addr=%d port=%d length=%d\n",
                src, req.dest_addr, req.dest_port, req.length);
@@ -72,16 +108,6 @@ void *relay_thread(void *arg)
         csp_packet_t *packet = csp_buffer_get(0);
         if (packet == NULL) {
             fprintf(stderr, "[RELAY] out of packet buffers\n");
-            csp_close(conn);
-            commands_health_relay_progress();
-            continue;
-        }
-
-
-        if (req.length > sizeof(req.payload) ||
-            req.length > sizeof(packet->data)) {
-            fprintf(stderr, "[RELAY] Invalid payload length\n");
-            csp_buffer_free(packet);
             csp_close(conn);
             commands_health_relay_progress();
             continue;

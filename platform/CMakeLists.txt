@@ -7,7 +7,7 @@ if (HW_MODE)
         real/drivers/camera.c
     )
     target_compile_definitions(platform PRIVATE HW_MODE)
-    target_link_libraries(platform PUBLIC RadioHandler)
+    target_link_libraries(platform PUBLIC RadioHandler PRIVATE board_registry)
 else()
     add_library(platform STATIC
         sim/drivers/comms_i2c.c
