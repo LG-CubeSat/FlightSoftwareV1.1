@@ -77,6 +77,15 @@ void *relay_thread(void *arg)
             continue;
         }
 
+
+        if (req.length > sizeof(req.payload) ||
+            req.length > sizeof(packet->data)) {
+            fprintf(stderr, "[RELAY] Invalid payload length\n");
+            csp_buffer_free(packet);
+            csp_close(conn);
+            commands_health_relay_progress();
+            continue;
+        }
         memcpy(packet->data, req.payload, req.length);
         packet->length = req.length;
         csp_send(conn, packet);
