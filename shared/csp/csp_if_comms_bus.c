@@ -63,9 +63,7 @@ static int csp_if_comms_bus_rx_work(
 
     int header_size = csp_id_setup_rx(packet);
 
-    // compute the bytes needed -- src_addr is who the bus says sent this
-    // frame; not used for CSP routing (CSP's own header carries that), only
-    // needed to satisfy the addressed comms_bus contract
+    // Compare the bus frame's source with the decoded CSP source before routing.
     uint8_t src_addr;
     int len = config->transport->receive(
         &src_addr,
@@ -93,10 +91,7 @@ static int csp_if_comms_bus_rx_work(
     // set the frame length
     packet->frame_length = len;
 
-    // parse the frame and strip the ID field
-    if(csp_id_strip(packet)!=0)
-    {
-        // if strip fails...
+    if (csp_id_strip(packet) != CSP_ERR_NONE || packet->id.src != src_addr) {
         csp_buffer_free(packet);
         return CSP_ERR_INVAL;
     }

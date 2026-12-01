@@ -1,11 +1,13 @@
 #include "health_monitor.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include <pthread.h>
 #include <unistd.h>
 
+#include "board_registry.h"
 #include "obc_ipc.h"
 #include "csp_commands.h"
 #include "fallback.h"
@@ -17,23 +19,11 @@ Turns the flags given from watchdog and limit checker into real issue states (ho
 
 #define RESET_SHUTDOWN_THRESHOLD 3
 
-static int reset_counts[COMMS + 1]; // indexed by board address (OBC_ADDRESS unused)
+static int reset_counts[UINT8_MAX + 1U]; // Indexed by registered 8-bit CSP address.
 
 static struct timespec last_heartbeat[ROLE_COUNT];
 static int heartbeat_seen[ROLE_COUNT];
 static pthread_mutex_t role_health_lock = PTHREAD_MUTEX_INITIALIZER;
-
-/* Each board's own command port, so a shutdown goes to the right
-   place -- add a line here as boards come online, same idea as
-   ingest.c's routing table. */
-static uint8_t cmd_port_for_board(uint8_t board_addr)
-{
-    switch (board_addr) {
-        case ADCS_ADDRESS: return ADCS_CMD_PORT;
-        case EPS_ADDRESS:  return EPS_CMD_PORT;
-        default:           return 0;
-    }
-}
 
 static int is_monitored_role(OBC_Roles_t role)
 {
@@ -155,7 +145,8 @@ void *health_monitor_thread(void *arg)
         board_reset_notice_t notice;
         memcpy(&notice, buffer, sizeof(notice));
 
-        if (notice.board_addr > COMMS) {
+        const board_descriptor_t *board = board_registry_find(notice.board_addr);
+        if (board == NULL || !(board->services & BOARD_SERVICE_RESET_NOTICE)) {
             continue;
         }
 
@@ -166,7 +157,8 @@ void *health_monitor_thread(void *arg)
 
         // fires exactly once, on the cycle that crosses the threshold
         // SHOULD add an eps repower logic that lets operator manually force boot a board back up, so shutdown isn't permanent.
-        if (reset_counts[notice.board_addr] == RESET_SHUTDOWN_THRESHOLD) {
+        if (reset_counts[notice.board_addr] == RESET_SHUTDOWN_THRESHOLD &&
+            (board->services & BOARD_SERVICE_SHUTDOWN)) {
             printf("[HEALTH MONITOR] board %d exceeded reset threshold, shutting it down\n",
                    notice.board_addr);
             fflush(stdout);
@@ -179,7 +171,7 @@ void *health_monitor_thread(void *arg)
             // this doesn't depend on a fixed guess at reconnect time.
             sleep(2);
 
-            fallback_shutdown_board(notice.board_addr, cmd_port_for_board(notice.board_addr));
+            fallback_shutdown_board(board->csp_address, board->command_port);
         }
     }
 

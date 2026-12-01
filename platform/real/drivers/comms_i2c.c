@@ -1,7 +1,6 @@
 #include "comms_bus.h"
 #include "frame.h"
-#include "csp_commands.h" // has the csp addresses
-#include "i2c_addresses.h" // has the addresses for i2c
+#include "board_registry.h"
 #include "i2c_protocol.h"
 #include <fcntl.h>
 #include <unistd.h>
@@ -18,19 +17,6 @@
 #define I2C_BUS_PATH "/dev/i2c-1"
 #define I2C_WRITE_BUFFER_SIZE (1U + MAX_FRAME_WIRE_SIZE) // fixed-size read block, see receive() below
 #define POLL_SLEEP_NS 10000000L
-
-typedef struct {
-    uint8_t csp_addr;
-    uint8_t i2c_addr;
-    const char *name; // for logging only
-} known_slave_t;
-
-static const known_slave_t known_slaves[] = {
-    { ADCS_ADDRESS, ADCS_I2C_ADDR, "ADCS " },
-    { THERMALS_ADDRESS , THERMALS_I2C_ADDR, "THERMALS" }
-};
-
-#define NUM_KNOWN_SLAVES (sizeof(known_slaves) / sizeof(known_slaves[0]))
 
 static int bus_fd = -1;
 static uint8_t my_bus_address;
@@ -79,6 +65,7 @@ static int i2c_transfer(
     I2C_RDWR returns the number of messages executed, not the number of payload bytes transferred.
     */
     if ((uint32_t)result != message_count) {
+        errno = EIO;
         return COMMS_BUS_ERROR;
     }
 
@@ -189,24 +176,6 @@ static int read_slave_frame(
     return COMMS_BUS_OK;
 }
 
-static int lookup_i2c_addr(
-    uint8_t csp_addr,
-    uint8_t *i2c_addr_out
-)
-{
-    if (i2c_addr_out == NULL) {
-        return -1;
-    }
-
-    for (size_t i = 0; i < NUM_KNOWN_SLAVES; ++i) {
-        if (known_slaves[i].csp_addr == csp_addr) {
-            *i2c_addr_out = known_slaves[i].i2c_addr;
-            return 0;
-        }
-    }
-    return -1;
-}
-
 CommsBus_t create_comms_bus(void)
 {
     CommsBus_t bus;
@@ -280,9 +249,8 @@ int comms_bus_send(uint8_t dest_addr, const uint8_t *data, uint16_t length) {
         return COMMS_BUS_ERROR;
     }
 
-    uint8_t i2c_addr = 0U;
-
-    if (lookup_i2c_addr(dest_addr, &i2c_addr) < 0) {
+    const board_descriptor_t *board = board_registry_find(dest_addr);
+    if (board == NULL || board->i2c_address == BOARD_I2C_ADDRESS_NONE) {
         fprintf(
             stderr,
             "[COMMS BUS] send: no physical I2C address for CSP address %u\n",
@@ -291,6 +259,7 @@ int comms_bus_send(uint8_t dest_addr, const uint8_t *data, uint16_t length) {
         errno = EDESTADDRREQ;
         return COMMS_BUS_ERROR;
     }
+    uint8_t i2c_addr = board->i2c_address;
 
     // create the actual frame
     Frame frame = {
@@ -344,17 +313,22 @@ int comms_bus_receive(uint8_t *src_addr_out, uint8_t *buffer, uint16_t max_lengt
     uint64_t deadline_ms = start_ms + (uint64_t)COMMS_BUS_RECEIVE_TIMEOUT_MS;
 
     int saw_valid_status = 0;
+    int saw_frame_error = 0;
+    size_t board_count;
+    const board_descriptor_t *boards = board_registry_entries(&board_count);
 
     while(monotonic_ms() < deadline_ms) {
-        for (size_t offset = 0; offset < NUM_KNOWN_SLAVES; offset++) {
-            size_t index = (next_slave_start + offset) % NUM_KNOWN_SLAVES;
-            
-            const known_slave_t *slave = &known_slaves[index];
+        for (size_t offset = 0; offset < board_count; offset++) {
+            size_t index = (next_slave_start + offset) % board_count;
+            const board_descriptor_t *slave = &boards[index];
+            if (slave->i2c_address == BOARD_I2C_ADDRESS_NONE) {
+                continue;
+            }
 
             I2cStatus_t status;
 
             if (get_slave_status(
-                slave->i2c_addr,
+                slave->i2c_address,
                 &status
             ) != COMMS_BUS_OK) {
                 // one unavailable peripehral should not prevent other checks
@@ -370,32 +344,34 @@ int comms_bus_receive(uint8_t *src_addr_out, uint8_t *buffer, uint16_t max_lengt
             Frame frame;
 
             if (read_slave_frame(
-                slave->i2c_addr,
+                slave->i2c_address,
                 status.frame_length,
                 &frame
             ) != COMMS_BUS_OK) {
                 fprintf(
                     stderr,
-                    "[COMMS BUS] failed readig frame form %s at 0x%02x: %s\n",
+                    "[COMMS BUS] failed to read frame from %s at 0x%02x: %s\n",
                     slave->name,
-                    slave->i2c_addr,
+                    slave->i2c_address,
                     strerror(errno)
                 );
-                return COMMS_BUS_ERROR;
+                saw_frame_error = 1;
+                continue;
             }
 
             /* 
             the physical peripehral and logical frame source must agree.
             */
-            if (frame.src_addr != slave->csp_addr) {
+            if (frame.src_addr != slave->csp_address) {
                 fprintf(
                     stderr,
                     "[COMMS BUS] %s reported logical source %u; expected %u\n",
                     slave->name,
                     frame.src_addr,
-                    slave->csp_addr
+                    slave->csp_address
                 );
-                return COMMS_BUS_ERROR;
+                saw_frame_error = 1;
+                continue;
             }
 
             if (frame.dest_addr != my_bus_address) {
@@ -405,14 +381,16 @@ int comms_bus_receive(uint8_t *src_addr_out, uint8_t *buffer, uint16_t max_lengt
                     frame.dest_addr,
                     my_bus_address
                 );
-                return COMMS_BUS_ERROR;
+                saw_frame_error = 1;
+                continue;
             }
 
             if (frame.length > max_length) {
                 fprintf(stderr,
                         "[COMMS BUS] receive: payload of %u bytes exceeds caller buffer of %u bytes\n",
                         frame.length, max_length);
-                return COMMS_BUS_ERROR;
+                saw_frame_error = 1;
+                continue;
             }
 
             memcpy(buffer, frame.payload, frame.length);
@@ -425,7 +403,7 @@ int comms_bus_receive(uint8_t *src_addr_out, uint8_t *buffer, uint16_t max_lengt
             Poll this peripheral last next time, allowing another device
             a fair chance to deliver its frame.
             */
-            next_slave_start = (index + 1U) % NUM_KNOWN_SLAVES;
+            next_slave_start = (index + 1U) % board_count;
             
             return (int)frame.length;
         }
@@ -441,11 +419,11 @@ int comms_bus_receive(uint8_t *src_addr_out, uint8_t *buffer, uint16_t max_lengt
     }
     
     /*
-    At least one valid response means the bus worked but was idle.
-    No valid responses suggest a bus, wiring, address, or device error.
+    A valid status with no frame errors means the responsive boards were idle.
+    A failed frame or no valid statuses means the receive attempt failed.
     */
 
-    if (saw_valid_status) {
+    if (saw_valid_status && !saw_frame_error) {
         return COMMS_BUS_TIMEOUT;
     }
 

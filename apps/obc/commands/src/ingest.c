@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <pthread.h>
 
+#include "board_registry.h"
 #include "csp_commands.h"
 #include "commands_health.h"
 #include "obc_telemetry_protocol.h"
@@ -19,26 +20,62 @@ typedef enum {
 } ingest_forward_type_t;
 
 typedef struct {
-    uint8_t port;
     OBC_Roles_t owner;
     ingest_forward_type_t forward_type;
     const char *name;
 } ingest_route_t;
 
-static const ingest_route_t routes[] = {
-    { ADCS_TELEM_PORT, ROLE_DATA, INGEST_FORWARD_TELEMETRY, "adcs telemetry" },
-    { EPS_TELEM_PORT, ROLE_DATA, INGEST_FORWARD_TELEMETRY, "eps telemetry" },
-    { ADCS_STATUS_PORT, ROLE_FDIR, INGEST_FORWARD_RAW, "adcs reset notice" },
-    { TIME_SYNC_REQUEST_PORT, ROLE_TIME, INGEST_FORWARD_RAW, "time sync request" }
-    // new board comes online -> add one line here, nothing else changes
+static const ingest_route_t telemetry_route = {
+    ROLE_DATA, INGEST_FORWARD_TELEMETRY, "board telemetry"
+};
+static const ingest_route_t reset_notice_route = {
+    ROLE_FDIR, INGEST_FORWARD_RAW, "board reset notice"
+};
+static const ingest_route_t time_request_route = {
+    ROLE_TIME, INGEST_FORWARD_RAW, "time sync request"
 };
 
-static const ingest_route_t *find_route(uint8_t port)
+static const ingest_route_t *find_route(const board_descriptor_t *board, uint8_t port)
 {
-    for (size_t i = 0; i < sizeof(routes)/sizeof(routes[0]); i++) {
-        if (routes[i].port == port) return &routes[i];
+    if (board == NULL) {
+        return NULL;
+    }
+    if ((board->services & BOARD_SERVICE_TIME_SYNC) && port == TIME_SYNC_REQUEST_PORT) {
+        return &time_request_route;
+    }
+    if ((board->services & BOARD_SERVICE_TELEMETRY) && port == board->telemetry_port) {
+        return &telemetry_route;
+    }
+    if ((board->services & BOARD_SERVICE_RESET_NOTICE) && port == board->reset_notice_port) {
+        return &reset_notice_route;
     }
     return NULL;
+}
+
+static int payload_is_valid(OBC_Roles_t owner, uint8_t source_node, const csp_packet_t *packet)
+{
+    switch (owner) {
+        case ROLE_DATA:
+            return packet->length <= OBC_TELEMETRY_MAX_PAYLOAD;
+        case ROLE_FDIR: {
+            board_reset_notice_t notice;
+            if (packet->length != sizeof(notice)) {
+                return 0;
+            }
+            memcpy(&notice, packet->data, sizeof(notice));
+            return notice.board_addr == source_node;
+        }
+        case ROLE_TIME: {
+            time_sync_request_t request;
+            if (packet->length != sizeof(request)) {
+                return 0;
+            }
+            memcpy(&request, packet->data, sizeof(request));
+            return request.requester_addr == source_node;
+        }
+        default:
+            return 0;
+    }
 }
 
 int ingest_thread_init()
@@ -56,29 +93,10 @@ int ingest_thread_init()
 }
 
 static int forward_telemetry(
-    csp_conn_t *conn,
+    uint8_t source_node,
     uint8_t destination_port,
     const csp_packet_t *packet
 ) {
-    if (packet->length > OBC_TELEMETRY_MAX_PAYLOAD) {
-        fprintf(
-            stderr,
-            "[INGEST] telemetry payload too large: %u bytes\n",
-            packet->length
-        );
-        return -1;
-    }
-
-    int source_node = csp_conn_src(conn);
-    if (source_node < 0 || source_node > UINT8_MAX) {
-        fprintf(
-            stderr,
-            "[INGEST] invalid CSP source node: %d\n",
-            source_node
-        );
-        return -1;
-    }
-
     struct timespec received_at;
     if (clock_gettime(CLOCK_REALTIME, &received_at) != 0) {
         perror("[INGEST] clock_gettime");
@@ -86,7 +104,7 @@ static int forward_telemetry(
     }
 
     obc_telemetry_record_t record = {
-        .source_node = (uint8_t)source_node,
+        .source_node = source_node,
         .source_port = destination_port,
         .received_unix_us =
             (uint64_t)received_at.tv_sec * UINT64_C(1000000) +
@@ -128,7 +146,6 @@ void *ingest_thread(void *arg)
     (void)arg;
     
     csp_socket_t sock = {0};
-    // TODO: expand to each, not just ADCS
     csp_bind(&sock, CSP_ANY);
     csp_listen(&sock, 5);
 
@@ -140,11 +157,22 @@ void *ingest_thread(void *arg)
         }
 
         uint8_t dport = csp_conn_dport(conn);
-        const ingest_route_t *route = find_route(dport);
+        int source_node = csp_conn_src(conn);
+        const board_descriptor_t *board = NULL;
+        if (source_node >= 0 && source_node <= UINT8_MAX) {
+            board = board_registry_find((uint16_t)source_node);
+        }
+        const ingest_route_t *route = find_route(board, dport);
 
         csp_packet_t *packet;
         while ((packet = csp_read(conn, 50)) != NULL) {
-            if (route != NULL) {
+            if (route == NULL) {
+                fprintf(stderr, "[INGEST] no route for node %d port %u, dropping\n",
+                        source_node, (unsigned)dport);
+            } else if (!payload_is_valid(route->owner, board->csp_address, packet)) {
+                fprintf(stderr, "[INGEST] invalid %s payload from node %d (%u bytes), dropping\n",
+                        route->name, source_node, (unsigned)packet->length);
+            } else {
                 printf("[INGEST] %s: %d bytes -> role %d\n", route->name, packet->length, route->owner);
                 fflush(stdout);
                 
@@ -152,7 +180,7 @@ void *ingest_thread(void *arg)
 
                 if (route->forward_type == INGEST_FORWARD_TELEMETRY) {
                     forward_result = forward_telemetry(
-                        conn,
+                        board->csp_address,
                         dport,
                         packet
                     );
@@ -171,9 +199,6 @@ void *ingest_thread(void *arg)
                         route->owner
                     );
                 }
-
-            } else {
-                fprintf(stderr, "[INGEST] no route for port %d, dropping\n", dport);
             }
             csp_buffer_free(packet);
             commands_health_ingest_progress();

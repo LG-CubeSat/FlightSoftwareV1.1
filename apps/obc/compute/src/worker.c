@@ -147,16 +147,29 @@ void *worker_thread(void *arg) {
             send_result(job_id, requester, epoch, COMPUTE_STATUS_FAILED, 0);
             return NULL;
         }
-
-        memcpy(input_buf + input_len, reply.payload, reply.length);
-
-        if (reply.length > sizeof(reply.payload) || input_len + reply.length >= sizeof(input_buf)) {
-            fprintf(stderr, "[OBC COMPUTE] job %u: %s exceeds %d byte cap (have %zu, + %u more)\n", job_id, in_path, COMPUTE_MAX_DATA_SIZE, input_len, reply.length);
-            send_result(job_id, requester, epoch, COMPUTE_STATUS_FAILED, 0);
-            return NULL; // fail if overflow
+        size_t n = reply.length;
+        
+        if (n > sizeof(reply.payload) ||
+            input_len > sizeof(input_buf) ||
+            n > sizeof(input_buf) - input_len ||
+            reply.offset != input_len ||
+            (n == 0 && !reply.is_last)) {
+    
+            send_result(job_id, requester, epoch,
+                    COMPUTE_STATUS_FAILED, 0);
+            return NULL;
         }
 
-        input_len += reply.length;
+        memcpy(input_buf + input_len, reply.payload, reply.length);
+        input_len += n;
+
+        // if (reply.length > sizeof(reply.payload) || input_len + reply.length >= sizeof(input_buf)) {
+        //     fprintf(stderr, "[OBC COMPUTE] job %u: %s exceeds %d byte cap (have %zu, + %u more)\n", job_id, in_path, COMPUTE_MAX_DATA_SIZE, input_len, reply.length);
+        //     send_result(job_id, requester, epoch, COMPUTE_STATUS_FAILED, 0);
+        //     return NULL; // fail if overflow
+        // }
+
+        // input_len += reply.length;
 
         compute_health_worker_progress();
 

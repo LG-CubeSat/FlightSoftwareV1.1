@@ -142,8 +142,16 @@ int payload_commander_downlink_photo(const char *photo_path)
             return -1;
         }
 
-        if (total + reply.length > sizeof(photo_buf)) {
-            fprintf(stderr, "[PAYLOAD COMMANDER] photo too large for photo_buf\n");
+        // if (total + reply.length > sizeof(photo_buf)) {
+        //     fprintf(stderr, "[PAYLOAD COMMANDER] photo too large for photo_buf\n");
+        //     return -1;
+        // }
+        if (src != ROLE_DATA ||
+            reply.length > sizeof(reply.payload) ||
+            reply.offset != total ||
+            total > sizeof(photo_buf) ||
+            reply.length > sizeof(photo_buf) - total) {
+            fprintf(stderr, "[PAYLOAD COMMANDER] Invalid photo chunk\n");
             return -1;
         }
 

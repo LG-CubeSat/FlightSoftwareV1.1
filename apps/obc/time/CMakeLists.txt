@@ -10,4 +10,4 @@ target_include_directories(obc_time PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../include
 )
 
-target_link_libraries(obc_time PRIVATE obc_ipc pthread csp_interface obc_progress obc_logging)
+target_link_libraries(obc_time PRIVATE obc_ipc pthread csp_interface board_registry obc_progress obc_logging)

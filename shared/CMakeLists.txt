@@ -9,6 +9,12 @@ target_include_directories(frame_codec
         ${CMAKE_CURRENT_SOURCE_DIR}/interfaces
 )
 
+add_library(board_registry STATIC csp/board_registry.c)
+target_include_directories(board_registry
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/csp
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../platform/real/include
+)
+
 add_library(csp_interface STATIC
     csp/csp_if_comms_bus.c
     csp/csp_network.c
