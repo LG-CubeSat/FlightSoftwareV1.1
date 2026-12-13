@@ -204,6 +204,42 @@ void fault_manager_task(void *pvParameters)
                 local_fault_data.active_warnings &= ~BATT_HIGH_CURRENT;
             }
         }
+            if (battery_temperature_usable) {
+            float temperature_c =
+                local_sensor_data.battery_temperature_reading;
+
+            // Critical high temperature.
+            if (temperature_c > CRITICAL_BATTERY_TEMP_HIGH_C) {
+                local_fault_data.active_faults |= BATT_HIGH_TEMP;
+            }
+            else {
+                local_fault_data.active_faults &= ~BATT_HIGH_TEMP;
+            }
+
+            // High-temperature warning.
+            if (temperature_c > WARNING_BATTERY_TEMP_HIGH_C) {
+                local_fault_data.active_warnings |= BATT_HIGH_TEMP;
+            }
+            else {
+                local_fault_data.active_warnings &= ~BATT_HIGH_TEMP;
+            }
+
+            // Critical low temperature.
+            if (temperature_c < CRITICAL_BATTERY_TEMP_LOW_C) {
+                local_fault_data.active_faults |= BATT_LOW_TEMP;
+            }
+            else {
+                local_fault_data.active_faults &= ~BATT_LOW_TEMP;
+            }
+
+            // Low-temperature warning.
+            if (temperature_c < WARNING_BATTERY_TEMP_LOW_C) {
+                local_fault_data.active_warnings |= BATT_LOW_TEMP;
+            }
+            else {
+                local_fault_data.active_warnings &= ~BATT_LOW_TEMP;
+            }
+        }
 
         // Select overall health after evaluating all monitored measurements.
         if (local_fault_data.active_faults != 0U) {
