@@ -115,9 +115,28 @@ void fault_manager_task(void *pvParameters)
 
         enum eps_state state_before_checks = local_fault_data.current_state;
 
-        if (sensor_data_fresh &&
-            (local_sensor_data.valid_sensor_mask & EPS_BATTERY_VOLTAGE) != 0U &&
-            isfinite(local_sensor_data.battery_voltage_reading)) { 
+        bool battery_voltage_usable =
+        sensor_data_fresh &&
+        (local_sensor_data.valid_sensor_mask & EPS_BATTERY_VOLTAGE) != 0U &&
+        isfinite(local_sensor_data.battery_voltage_reading);
+
+        bool battery_current_usable =
+            sensor_data_fresh &&
+            (local_sensor_data.valid_sensor_mask & EPS_BATTERY_CURRENT) != 0U &&
+            isfinite(local_sensor_data.battery_current_reading);
+
+        // Rebuild availability status for the measurements currently monitored.
+        local_fault_data.unavailable_sensor_mask = 0U;
+
+        if (!battery_voltage_usable) {
+            local_fault_data.unavailable_sensor_mask |= EPS_BATTERY_VOLTAGE;
+        }
+
+        if (!battery_current_usable) {
+            local_fault_data.unavailable_sensor_mask |= EPS_BATTERY_CURRENT;
+        }
+
+        if (battery_voltage_usable) { 
 
             if (local_sensor_data.battery_voltage_reading > CRITICAL_BATTERY_VOLTAGE_HIGH) {
 
@@ -156,12 +175,9 @@ void fault_manager_task(void *pvParameters)
             } 
 
 
-
             }
 
-            if (sensor_data_fresh &&
-            (local_sensor_data.valid_sensor_mask & EPS_BATTERY_CURRENT) != 0U &&
-            isfinite(local_sensor_data.battery_current_reading)) {
+            if (battery_current_usable) {
 
             float current_magnitude_a = fabsf(local_sensor_data.battery_current_reading);
 
@@ -179,10 +195,6 @@ void fault_manager_task(void *pvParameters)
                 local_fault_data.active_warnings &= ~BATT_HIGH_CURRENT;
             }
         }
-
-
-
-
 
 
         if (local_fault_data.current_state != state_before_checks) {

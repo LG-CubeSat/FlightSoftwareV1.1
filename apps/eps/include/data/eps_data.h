@@ -170,6 +170,9 @@ typedef struct {
     uint32_t active_warnings;
     uint32_t active_faults; 
 
+    // Uses sensor validity bit positions; set means unavailable for fault checks.
+    uint32_t unavailable_sensor_mask;
+
     uint32_t time_spent_in_current_state_ms;
     
 
