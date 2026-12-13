@@ -18,6 +18,23 @@ telemetry. It also checks duplicate ACKs, sequence wrap, invalid lengths, unknow
 an unresponsive EPS timeout. It verifies duplicate acknowledgment, not a one-report-per-command
 guarantee; requests intentionally coalesce into a Boolean flag.
 
+The integration test also checks persisted normal fault state, zero warning/critical masks,
+available monitored inputs, positive time in state, and estimation uptime/validity-count
+metadata. This verifies transport of the normal snapshot, not fault detection under injected
+warning, critical, missing, or stale readings.
+
+### EPS V1 validation status
+
+The four focused tests listed above passed in an earlier development run; the normal
+simulation report was also observed manually. No tests were rerun for the current
+documentation-only update. Do not describe these historical results as a fresh run against
+the current revision.
+
+Warning, critical, exact-threshold, recovery, startup-without-data, invalid-input, and
+stale-input fault paths were statically reviewed but remain runtime-untested in this review.
+Hardware validation and a longer-duration regression run remain outstanding. In a PR,
+separate previously passed communication tests from these reviewed-but-untested scenarios.
+
 Stop manually running simulators first. The integration test skips with exit code 77 if
 its shared sockets are active, and prints the temporary directory containing its logs.
 CTest locks `comms_bus_socket` and `obc_ipc_sockets` for this test. It needs permission to

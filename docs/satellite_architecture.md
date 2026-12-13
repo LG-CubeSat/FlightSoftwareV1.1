@@ -42,11 +42,17 @@ Pi (and, presumably, anything else on the same rail — see Open Items).
 
 That passive converter baseline is **not** a smart EPS board and does not itself implement
 telemetry or commandable switching. Separately, `apps/eps` now implements a CSP EPS simulator
-at address 3, with sensor/estimation tasks, telemetry, and command handling. Do not treat the
+at address 3, with sensor/estimation tasks, reporting-only battery/solar fault monitoring,
+telemetry, and command handling. Fault state/flags are reported to OBC, not used to switch
+power or execute hardware recovery in V1. Do not treat the
 earlier passive-converter description as a statement that EPS software is unused, or treat
 the simulator as a verified hardware design. Board selection/modifications, sensor mapping,
 and the actual MCU/backend integration must be confirmed before hardware deployment. See
 [the EPS guide](../apps/eps/README.md).
+
+Thermals remains a separate application/node in the present implementation. Moving thermal
+control into an EPS task is planned for V3/V4; that plan is not an implemented hardware or
+software topology change.
 
 ### ADCS — STM32 + RTOS board, I2C
 

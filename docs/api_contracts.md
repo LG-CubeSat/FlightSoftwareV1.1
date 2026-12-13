@@ -411,15 +411,16 @@ void adcs_task_entry(void *pvParameters) {
 
 | API or type | Contract |
 |---|---|
-| `get_eps_sensor_data()` / `get_eps_estimation_data()` | Return individually mutex-protected snapshots; the two calls are not a combined atomic snapshot. |
-| `set_eps_sensor_data()` / `set_eps_estimation_data()` | Publish the corresponding snapshot under the data mutex. |
+| `get_eps_sensor_data()` / `get_eps_estimation_data()` / `get_eps_fault_data()` | Return individually mutex-protected snapshots; the three calls are not a combined atomic snapshot. |
+| `set_eps_sensor_data()` / `set_eps_estimation_data()` / `set_eps_fault_data()` | Publish the corresponding snapshot under its mutex; fault data has a separate mutex. |
+| `fault_manager_task_init()` | Creates the reporting-only FreeRTOS fault task, evaluating monitored battery/solar readings every 300 RTOS ms. |
 | `telemetry_task_init()` | Creates the FreeRTOS task for periodic and requested reports. |
 | `bool telemetry_request_send(void)` | Thread-safe atomic request; false if telemetry was not initialized. True means pending, not sent. Requests can merge. |
 | `int eps_command_handler_init(void)` | Call once after network/telemetry initialization. Binds port 11 and starts a POSIX receiver; zero means startup succeeded. |
 | `eps_command_send(payload, length)` | OBC-side helper in `shared/csp/eps_command_client.h`; accepts exactly one `command_envelope_t`, sends to node 3/port 11, and checks the matching reply with a 1000 ms read timeout. |
 | `command_envelope_t` | Command ID and command sequence. Only EPS ID 90, request telemetry, is implemented. |
 | `command_ack_t` | Echoes command ID and sequence plus ACK/NACK. ACK means accepted, not report delivery/storage. |
-| `eps_telemetry_t` | Shared native-struct payload sent to OBC node 1/port 21, including sensor/estimation values and validity masks. |
+| `eps_telemetry_t` | Shared native-struct payload sent to OBC node 1/port 21: sensor/estimation values, validity masks, uptime, estimation validity counts/percentage, and fault state/masks/duration. |
 | `eps_relay_reply_t` | Internal OBC relay result with magic, command ID, sequence, and `eps_command_result_t` result. Defined in `obc_relay_protocol.h`. |
 
 The telemetry task checks the request flag every 20 RTOS ms and attempts periodic reports
@@ -433,6 +434,12 @@ this history is volatile and resets on EPS restart.
 
 OBC ingest checks EPS source/size, adds receive metadata, and forwards reports to Data for
 storage. Field masks remain authoritative even if the payload contains `NAN` or old values.
+The fault unavailable mask uses sensor bit positions with the opposite interpretation from
+sensor validity: set means unavailable. Electrical warning/critical flags are retained while
+their input is unavailable and clear only after a usable reading no longer violates the
+corresponding threshold. Time in state is not a fault-update timestamp. Fault reporting does
+not execute hardware recovery or power switching. The EPS guide defines state values,
+thresholds, and selection precedence.
 The current protocol uses C struct layout and needs explicit serialization before use across
 different architectures. Time synchronization, rail control, and fault recovery are not
 implemented by this command path. See [the EPS guide](../apps/eps/README.md) for fields,

@@ -14,7 +14,7 @@ this file is the practical "clone it, build it, run it" reference for the softwa
 | OBC | No longer a single binary — split into 7 cooperating Linux processes (`supervisor`, `fdir`, `commands`, `compute`, `data`, `mission`, `time`) talking over local IPC, see `apps/obc/roles.md`. **All 7 are real now.** `mission` runs a one-shot scripted balloon timeline (ascent → photo → compress → downlink, against mock camera/radio) plus a recurring `autonomy` thread that periodically commands other subsystems (e.g. telling ADCS to point at the sun). `time` periodically pushes a `CMD_TIME_SYNC` to every known board and can also answer an on-demand sync request. `data` owns all filesystem access — `mission` no longer touches files directly; it asks `data` to stream them back over IPC instead. `compute` asynchronously repackages a photo (real JPEG bytes) into SSDV packets for RF downlink, with cancellation — see "OBC internal architecture" below. CCSDS 121.0 (ground-station packetization/link) is a separate, in-progress effort tracked outside this repo's `compute` process. |
 | Comms bus (I2C) | Shared-bus simulation with address-based framing (see below) — multiple nodes on one simulated bus, each filtering to its own traffic. **OBC's real backend now exists** (`platform/real/drivers/comms_i2c.c` — Linux `i2c-dev`/`ioctl`, round-robin polls known boards since real I2C can't do broadcast-and-listen like the SIM transport does), verified to compile against real Linux/i2c-dev headers, but only exercised via Docker so far — no physical bus yet. MCU-side (ADCS/Thermals real I2C slave) is still a stub, and the OBC/MCU split into separate real backends hasn't happened yet (see Known gaps). |
 | Thermals | CSP/FreeRTOS simulation scaffold builds successfully. Command handling, sensor collection, and on-demand telemetry are present; hardware drivers, closed-loop heater control, FDIR, and hardware testing remain. |
-| EPS | **Working SIM communication path** — sensor/estimation tasks, periodic and requested CSP telemetry, command validation, ACK/NACK, and OBC storage integration. Sensors are simulated; hardware integration, fault recovery, and power switching remain. See [EPS guide](apps/eps/README.md). |
+| EPS | **Working SIM monitoring/communication path** — sensor/estimation tasks, reporting-only battery/solar fault manager, periodic/requested CSP telemetry, command validation, ACK/NACK, and OBC storage. Reports include fault state/masks/time in state, uptime, and estimation validity counts. Hardware integration, automatic recovery, and power switching remain. See [EPS guide](apps/eps/README.md). |
 | Camera / Comms (radio) | Not CSP boards — both are OBC-local peripherals (Arducam OV5647 over CSI ribbon, E22 LoRa module over UART). Their *interfaces* exist as mock-only contracts for `mission` — see "OBC internal architecture" below; real backends aren't written yet. |
 
 ## Architecture at a glance
@@ -29,7 +29,7 @@ peripherals, not CSP boards:
 |---|---|---|---|---|
 | OBC | 1 | — | — | done (SIM) |
 | ADCS | 2 | 10 | 20 | **done** |
-| EPS | 3 | 11 | 21 | sensor/estimation and CSP communication implemented in SIM; hardware integration pending |
+| EPS | 3 | 11 | 21 | sensor/estimation, reporting-only fault monitoring, and CSP communication in SIM; hardware integration pending |
 | THERMALS | 4 | 12 | 22 | scaffolded (SIM) |
 
 **The bus contract** (`shared/interfaces/comms_bus.h`) is medium-agnostic: `initialize`,
@@ -298,7 +298,7 @@ launch would, alongside a real `adcs_sim`:
 | Test | What it proves |
 |---|---|
 | `eps_command_client_test` | EPS ACK correlation, rejection, malformed replies, allocation/connection failures, and bounded reply waits using mocked CSP calls. |
-| `eps_communications_test` | Real `obc_commands`, `eps_sim`, and `obc_data`: periodic/requested reports reach storage; IPC and simulated radio commands get ACK/NACK; an unresponsive EPS times out. |
+| `eps_communications_test` | Real `obc_commands`, `eps_sim`, and `obc_data`: periodic/requested reports reach storage, including normal fault state and estimation status metadata; IPC/radio commands get ACK/NACK; an unresponsive EPS times out. Does not inject warning/critical fault scenarios. |
 | `comms_bus_test` | Two nodes (OBC + ADCS), addressed frames flow correctly both directions over the real (non-mocked) transport. |
 | `comms_bus_addressing_test` | Three nodes (OBC + two slaves) — a message addressed to one slave is *not* delivered to the other. This is the one that actually exercises the broadcast-and-filter design; two-node tests can't catch a misrouted message since there's nowhere else for it to go. |
 | `position_command_test` | Full-stack happy path: repeated `CMD_MOVE_TO_POSITION` commands get ACKed, activate every task the command should (Control, Estimation, Sensor, Telemetry — not Housekeeping), and get a matching telemetry report back, all repeated across multiple cycles so a "works once then hangs" regression can't slip through. |

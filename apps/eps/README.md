@@ -4,6 +4,16 @@ EPS collects simulated sensor data, calculates estimates, and reports them to OB
 CSP. OBC can also request a report and receive ACK/NACK. This guide describes the current
 POSIX/FreeRTOS simulator, not a completed hardware EPS or power-switching controller.
 
+## V1 scope
+
+V1 measures simulated inputs, calculates estimates, detects conditions, and reports them.
+The fault manager records state and flags only: it does not shut down rails, reroute power,
+reset hardware, or command safe-mode actions. Command handling already exists in V1;
+command 90 requests telemetry, not power control.
+
+Thermals remains a separate application in the current code. Integrating thermal control
+into an EPS task is planned for V3/V4, not implemented by this V1 communication path.
+
 ## Addresses and command
 
 | Item | Value | Meaning |
@@ -25,6 +35,8 @@ action. Reset, shutdown, rail switching, energy-counter reset, and time sync are
 | `src/main.c` | Starts the CSP slave, tasks, and command receiver before the scheduler |
 | `src/tasks/sensor_task.c` | Publishes readings, sensor validity, timestamp, and sample sequence |
 | `src/tasks/estimation_task.c` | Calculates estimates and their validity |
+| `src/tasks/fault_manager_task.c` | Evaluates battery/solar readings and publishes health state, flags, availability, and time in state |
+| `include/data/eps_constants.h` | Simulation capacity, initial energy, timing limits, and warning/critical thresholds |
 | `src/data/eps_data.c` | Owns shared data and its mutex-protected getters/setters |
 | `src/tasks/telemetry_task.c` | Builds reports, owns the atomic request flag, schedules sends |
 | `src/communication/command_handler.c` | Receives commands, checks them, dispatches requests, sends ACK/NACK |
@@ -35,13 +47,13 @@ action. Reset, shutdown, rail switching, energy-counter reset, and time sync are
 | `../obc/data/src/storage.c` | Receives encoded telemetry records for persistence |
 | `../obc/data/src/telemetry_store.c` | Validates and appends records to the binary log |
 
-Sensor, estimation, and telemetry are FreeRTOS tasks. The simulator's CSP router and EPS
+Sensor, estimation, fault manager, housekeeping, and telemetry are FreeRTOS tasks. The simulator's CSP router and EPS
 command receiver run in POSIX threads. The command receiver does not use `FromISR` APIs
 or directly modify the sensor/estimation snapshots.
 
 ## Telemetry flow
 
-1. Sensor and estimation tasks publish their own data structures.
+1. Sensor, estimation, and fault-manager tasks publish their own data structures.
 2. Telemetry gets private copies through the getters and constructs `eps_telemetry_t`.
 3. It opens a connection to OBC address 1, port 21, allocates a CSP packet, copies the
    payload, sets `packet->length`, and calls `csp_send()`.
@@ -49,9 +61,10 @@ or directly modify the sensor/estimation snapshots.
    and forwards an encoded record through IPC to `ROLE_DATA` (role 3).
 5. Data validates the record format and appends it to its telemetry log.
 
-The two data getters lock independently. A report is not guaranteed to contain sensor and
-estimation snapshots derived from the same sample. Its timestamp and sequence identify the
-sensor snapshot only; estimation-source metadata is a future improvement.
+The three snapshot getters lock independently. A report is not guaranteed to contain sensor,
+estimation, and fault snapshots derived from the same sample. Its timestamp and sequence
+identify the sensor snapshot only. Estimation-source metadata and a fault-update timestamp
+are future improvements; time in state is not a fault-report freshness timestamp.
 
 ### Report fields
 
@@ -68,9 +81,61 @@ sensor snapshot only; estimation-source metadata is a future improvement.
 | `average_solar_power_w`, `average_battery_current_a` | Averages over accepted calculation intervals, in watts/amperes |
 | `estimated_time_to_empty_h`, `estimated_time_to_full_h` | Predictions in decimal hours, not split hour/minute/second fields |
 | `state_of_flow` | 1 charging, -1 discharging, 0 idle, 2 invalid |
+| `uptime_min` | RTOS uptime in decimal minutes, updated by estimation |
+| `valid_estimation_points`, `invalid_estimation_points` | Counts of the 12 tracked estimation validity bits in the current snapshot, including uptime; not lifetime sample counters |
+| `valid_estimation_points_pct` | Valid estimation count divided by 12, multiplied by 100 |
+| `fault_current_state`, `fault_previous_state` | Current health state and the state before the most recent transition |
+| `fault_active_warnings`, `fault_active_faults` | Separate warning and critical masks using `fault_masks_t` bit positions |
+| `fault_unavailable_sensor_mask` | Sensor validity bit positions; a set bit means that monitored reading cannot currently be used for fault checks |
+| `fault_time_in_state_ms` | Milliseconds since the fault manager entered its current state |
 
 Reports are sent even when measurements or estimates are invalid. Receivers must check the
 appropriate mask before using a value; `NAN` alone is not a replacement for validity checks.
+
+### Fault-manager policy
+
+The fault task runs every 300 RTOS ms. It monitors battery voltage, battery current,
+battery temperature, solar voltage, and solar current. Shunt voltages and estimation
+outputs are not currently used for fault decisions.
+
+A monitored reading is usable only after a nonzero sensor sequence has been observed,
+with sensor age no greater than `SENSOR_MAX_AGE_MS` (currently 200 ms), its sensor validity
+bit set, and a finite value. Availability is rebuilt on each fault-task iteration.
+
+| Measurement | Warning | Critical |
+|---|---|---|
+| Battery voltage | Below 5 V or above 25 V | Below 3 V or above 30 V |
+| Battery current magnitude | Above 25 A | Above 30 A |
+| Battery temperature | Below 5 °C or above 40 °C | Below 0 °C or above 50 °C |
+| Solar voltage | Above 10 V | Above 12 V |
+| Solar current magnitude | Above 1 A | Above 2 A |
+
+These are current simulation constants, not verified hardware safety limits. High checks
+use strict `>` and low checks use strict `<`: equality alone does not trigger that threshold.
+Battery discharge current may be negative; magnitude checks apply in both directions.
+There is no low-current alarm or low-solar-voltage alarm in this task. Zero solar input
+alone does not establish panel failure.
+
+Warning and critical masks are separate. A critical threshold also exceeds its warning
+threshold, so both bits can be set for the same condition. A usable recovered reading
+clears its corresponding flags. An unavailable reading preserves prior electrical flags
+rather than claiming recovery; inspect the unavailable mask alongside those flags.
+
+Overall state is selected in this order:
+
+1. Any retained critical flag: `CRITICAL`.
+2. No sensor sample received yet: `NA`.
+3. Any monitored reading unavailable: `ERR`.
+4. Any warning flag: `WARNING`.
+5. Otherwise: `NOMINAL`.
+
+Wire state values are `0=ERR`, `1=SAFE`, `2=WARNING`, `3=CRITICAL`, `4=IDLE`,
+`5=ECLIPSE`, `6=NOMINAL`, `7=NA`. The current fault logic does not select SAFE, IDLE,
+or ECLIPSE. Numeric enum order is not severity order.
+
+On a state change, previous state becomes the old state and time in state resets.
+Both states initialize to NA. There is no debounce or hysteresis, short events between
+checks can be missed, and a stopped fault task is not independently detected by this report.
 
 ### Timing and packet ownership
 
@@ -187,8 +252,10 @@ those OBC processes alongside supervisor-managed copies.
 
 Storage defaults to `/tmp/obc_telemetry.bin` in SIM. Set `OBC_TELEMETRY_LOG_PATH` on the
 Data process to choose another location. This file is binary and `/tmp` is temporary.
-The current native EPS payload is 88 bytes in the tested desktop build, plus an 18-byte
-OBC record header, so each EPS record adds 106 bytes there. Other boards also add records.
+Each EPS record contains an 18-byte OBC record header plus `sizeof(eps_telemetry_t)`
+payload bytes. The former 88-byte payload / 106-byte record example predates the estimation
+status and fault fields and is obsolete. Native payload size includes compiler padding;
+rebuild EPS and OBC together after changes to the shared struct. Other boards also add records.
 
 The large sensor/estimation console dump is off by default. To enable it, reconfigure
 with `-DEPS_DEBUG_OUTPUT=ON` and rebuild EPS; use `OFF` to disable it. That setting changes
@@ -208,8 +275,20 @@ ctest --test-dir build-sim -R '^(eps_command_client_test|eps_communications_test
 - `eps_communications_test` starts real OBC commands, EPS, and Data processes. It checks
   periodic/requested storage, validity/NaN transport, IPC results, simulated radio routing,
   duplicate ACKs, unknown IDs, rejected lengths, sequence wrap, and an unresponsive EPS.
+  It also checks persisted normal fault state/masks/duration and estimation status metadata.
   It keeps logs in a printed `/tmp/eps-communications-XXXXXX` directory and stops its children.
 - `obc_telemetry_test` and `data_telemetry_test` cover the OBC record format and persistence.
+
+### Validation status for this V1 documentation update
+
+The four focused tests above passed in an earlier development run. The normal simulated
+fault report was also observed manually. They were not rerun for this documentation-only
+update, and those earlier results are not a fresh certification of the current revision.
+
+Warning, critical, exact-boundary, recovery, startup-without-data, invalid-data, and stale-data
+fault scenarios were reviewed in code but were not runtime-tested in this review. These
+branches are not established as passing by the normal-state communications test. Hardware
+validation and a longer-duration regression run also remain outside this review.
 
 The EPS integration test returns skip code 77 if another simulation owns its sockets.
 CTest resource locks prevent conflicts with other cooperating tests, not manually started
