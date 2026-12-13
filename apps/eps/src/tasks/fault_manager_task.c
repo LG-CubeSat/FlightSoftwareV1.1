@@ -68,7 +68,7 @@ void fault_manager_task(void *pvParameters)
 
 
     uint32_t state_started_ms = (uint32_t)pdTICKS_TO_MS(xTaskGetTickCount());
-    
+    bool has_received_sensor_sample = false;
 
 
     for (;;)
@@ -107,10 +107,17 @@ void fault_manager_task(void *pvParameters)
 
         uint32_t now_ms = (uint32_t)pdTICKS_TO_MS(xTaskGetTickCount());
 
+        if (local_sensor_data.sequence != 0U) {has_received_sensor_sample = true;}
+
+        uint32_t sensor_age_ms = now_ms - local_sensor_data.timestamp_ms;
+
+        bool sensor_data_fresh = has_received_sensor_sample && sensor_age_ms <= SENSOR_MAX_AGE_MS;
+
         enum eps_state state_before_checks = local_fault_data.current_state;
 
-        if (isfinite(local_sensor_data.battery_voltage_reading) &&
-            local_sensor_data.valid_sensor_mask & EPS_BATTERY_VOLTAGE  ) {
+        if (sensor_data_fresh &&
+            (local_sensor_data.valid_sensor_mask & EPS_BATTERY_VOLTAGE) != 0U &&
+            isfinite(local_sensor_data.battery_voltage_reading)) { 
 
             if (local_sensor_data.battery_voltage_reading > CRITICAL_BATTERY_VOLTAGE_HIGH) {
 
@@ -152,8 +159,9 @@ void fault_manager_task(void *pvParameters)
 
             }
 
-            if (isfinite(local_sensor_data.battery_current_reading) &&
-            (local_sensor_data.valid_sensor_mask & EPS_BATTERY_CURRENT) != 0U) {
+            if (sensor_data_fresh &&
+            (local_sensor_data.valid_sensor_mask & EPS_BATTERY_CURRENT) != 0U &&
+            isfinite(local_sensor_data.battery_current_reading)) {
 
             float current_magnitude_a = fabsf(local_sensor_data.battery_current_reading);
 
