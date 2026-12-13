@@ -130,6 +130,16 @@ void fault_manager_task(void *pvParameters)
             (local_sensor_data.valid_sensor_mask & EPS_BATTERY_TEMPERATURE) != 0U &&
             isfinite(local_sensor_data.battery_temperature_reading);
 
+        bool solar_voltage_usable = 
+            sensor_data_fresh &&
+            (local_sensor_data.valid_sensor_mask & EPS_SOLAR_VOLTAGE) != 0U &&
+            isfinite(local_sensor_data.solar_voltage_reading);
+
+        bool solar_current_usable =
+            sensor_data_fresh &&
+            (local_sensor_data.valid_sensor_mask & EPS_SOLAR_CURRENT) != 0U &&
+            isfinite(local_sensor_data.solar_current_reading);
+
         // Rebuild availability status for the measurements currently monitored.
         local_fault_data.unavailable_sensor_mask = 0U;
 
@@ -144,6 +154,14 @@ void fault_manager_task(void *pvParameters)
         if (!battery_temperature_usable) {
             local_fault_data.unavailable_sensor_mask |= EPS_BATTERY_TEMPERATURE;
         }
+
+        if (!solar_voltage_usable) {
+        local_fault_data.unavailable_sensor_mask |= EPS_SOLAR_VOLTAGE;
+        }
+
+        if (!solar_current_usable) {
+            local_fault_data.unavailable_sensor_mask |= EPS_SOLAR_CURRENT;
+        }   
 
         if (battery_voltage_usable) { 
 

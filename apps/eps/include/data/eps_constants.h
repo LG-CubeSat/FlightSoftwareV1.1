@@ -46,5 +46,10 @@ we will add more constants and more stuff to fault manager to prevent critical f
 #define WARNING_BATTERY_CURRENT_LOW 0.25f //Send OBC & Fault Manager Warning for High Current
 #define CRITICAL_BATTERY_CURRENT_LOW 0.1f //Do Something About Battery Current (CRITICAL)
 
+#define WARNING_SOLAR_VOLTAGE_HIGH_V   10.0f
+#define CRITICAL_SOLAR_VOLTAGE_HIGH_V  12.0f
+#define WARNING_SOLAR_CURRENT_HIGH_A    1.0f
+#define CRITICAL_SOLAR_CURRENT_HIGH_A   2.0f
+
 
 #endif //EPS CONSTNATS

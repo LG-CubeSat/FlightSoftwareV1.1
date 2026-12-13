@@ -62,7 +62,12 @@ static eps_fault_data_t eps_fault_data = {
     .active_faults = 0U << 0U,
     .active_warnings = 0U << 0U,
     //starts unavaliable until able to verify
-    .unavailable_sensor_mask = EPS_BATTERY_CURRENT | EPS_BATTERY_VOLTAGE | EPS_BATTERY_TEMPERATURE,
+    .unavailable_sensor_mask =
+    EPS_BATTERY_VOLTAGE |
+    EPS_BATTERY_CURRENT |
+    EPS_BATTERY_TEMPERATURE |
+    EPS_SOLAR_VOLTAGE |
+    EPS_SOLAR_CURRENT,
 
     .time_spent_in_current_state_ms = 0u
 
