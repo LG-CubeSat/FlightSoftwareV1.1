@@ -66,7 +66,9 @@ void fault_manager_task(void *pvParameters)
 
     TickType_t lastWakeTime = xTaskGetTickCount();
 
+
     uint32_t state_started_ms = (uint32_t)pdTICKS_TO_MS(xTaskGetTickCount());
+    
 
 
     for (;;)
@@ -151,45 +153,24 @@ void fault_manager_task(void *pvParameters)
             }
 
             if (isfinite(local_sensor_data.battery_current_reading) &&
-            local_sensor_data.valid_sensor_mask & EPS_BATTERY_CURRENT  ) {
+            (local_sensor_data.valid_sensor_mask & EPS_BATTERY_CURRENT) != 0U) {
 
-            if (local_sensor_data.battery_current_reading > CRITICAL_BATTERY_CURRENT_HIGH) {
+            float current_magnitude_a = fabsf(local_sensor_data.battery_current_reading);
 
+            if (current_magnitude_a > CRITICAL_BATTERY_CURRENT_HIGH) {
                 local_fault_data.active_faults |= BATT_HIGH_CURRENT;
-
-            } else {
-
+            }
+            else {
                 local_fault_data.active_faults &= ~BATT_HIGH_CURRENT;
             }
 
-            if (local_sensor_data.battery_current_reading > WARNING_BATTERY_CURRENT_HIGH) {
-
+            if (current_magnitude_a > WARNING_BATTERY_CURRENT_HIGH) {
                 local_fault_data.active_warnings |= BATT_HIGH_CURRENT;
-
-            } else {
-
+            }
+            else {
                 local_fault_data.active_warnings &= ~BATT_HIGH_CURRENT;
-            } 
-
-            if (local_sensor_data.battery_current_reading < CRITICAL_BATTERY_CURRENT_LOW) {
-
-                local_fault_data.active_faults |= BATT_LOW_CURRENT;
-
-            } else {
-
-                local_fault_data.active_faults &= ~BATT_LOW_CURRENT;
             }
-
-            if (local_sensor_data.battery_current_reading < WARNING_BATTERY_CURRENT_LOW) {
-
-                local_fault_data.active_warnings |= BATT_LOW_CURRENT;
-
-            } else {
-
-                local_fault_data.active_warnings &= ~BATT_LOW_CURRENT;
-            } 
-
-            }
+        }
 
 
 
