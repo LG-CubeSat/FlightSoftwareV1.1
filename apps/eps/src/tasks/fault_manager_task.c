@@ -163,6 +163,14 @@ void fault_manager_task(void *pvParameters)
             local_fault_data.unavailable_sensor_mask |= EPS_SOLAR_CURRENT;
         }   
 
+        /*
+        * V1 fault policy:
+        * High limits use >; low limits use <.
+        * Critical conditions also set their warning bit.
+        * Each flag clears when a usable reading stops violating its threshold.
+        * Unavailable readings preserve previous electrical flags.
+        * This task records/reports conditions only; it does not control hardware.
+        */
         if (battery_voltage_usable) { 
 
             if (local_sensor_data.battery_voltage_reading > CRITICAL_BATTERY_VOLTAGE_HIGH) {
