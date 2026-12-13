@@ -258,6 +258,47 @@ void fault_manager_task(void *pvParameters)
                 local_fault_data.active_warnings &= ~BATT_LOW_TEMP;
             }
         }
+                if (solar_voltage_usable) {
+            float solar_voltage_v =
+                local_sensor_data.solar_voltage_reading;
+
+            // Critical high solar voltage.
+            if (solar_voltage_v > CRITICAL_SOLAR_VOLTAGE_HIGH_V) {
+                local_fault_data.active_faults |= SOLAR_HIGH_VOLTAGE;
+            }
+            else {
+                local_fault_data.active_faults &= ~SOLAR_HIGH_VOLTAGE;
+            }
+
+            // High solar-voltage warning.
+            if (solar_voltage_v > WARNING_SOLAR_VOLTAGE_HIGH_V) {
+                local_fault_data.active_warnings |= SOLAR_HIGH_VOLTAGE;
+            }
+            else {
+                local_fault_data.active_warnings &= ~SOLAR_HIGH_VOLTAGE;
+            }
+        }
+
+        if (solar_current_usable) {
+            float solar_current_magnitude_a =
+                fabsf(local_sensor_data.solar_current_reading);
+
+            // Critical solar-current magnitude.
+            if (solar_current_magnitude_a > CRITICAL_SOLAR_CURRENT_HIGH_A) {
+                local_fault_data.active_faults |= SOLAR_HIGH_CURRENT;
+            }
+            else {
+                local_fault_data.active_faults &= ~SOLAR_HIGH_CURRENT;
+            }
+
+            // Solar-current magnitude warning.
+            if (solar_current_magnitude_a > WARNING_SOLAR_CURRENT_HIGH_A) {
+                local_fault_data.active_warnings |= SOLAR_HIGH_CURRENT;
+            }
+            else {
+                local_fault_data.active_warnings &= ~SOLAR_HIGH_CURRENT;
+            }
+        }
 
         // Select overall health after evaluating all monitored measurements.
         if (local_fault_data.active_faults != 0U) {
