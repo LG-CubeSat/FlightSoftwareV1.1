@@ -27,6 +27,12 @@ we will add more constants and more stuff to fault manager to prevent critical f
 //TO BE IMPLEMENTED W/ HW (IF THERE IS A VALUE RN, IT IS FOR TETSING)
 /*--------------------------------------------------------------------*/
 
+#define WARNING_BATTERY_TEMP_HIGH_C   40.0f
+#define CRITICAL_BATTERY_TEMP_HIGH_C  50.0f
+
+#define WARNING_BATTERY_TEMP_LOW_C     5.0f
+#define CRITICAL_BATTERY_TEMP_LOW_C    0.0f
+
 #define BATTERY_USABLE_CAPACITY_WH	20	//Usable battery capacity
 #define BATTERY_INITIAL_ENERGY_WH	10	//Battery energy when tracking starts
 
