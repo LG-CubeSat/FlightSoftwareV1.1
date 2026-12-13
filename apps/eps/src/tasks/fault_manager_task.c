@@ -162,7 +162,7 @@ void fault_manager_task(void *pvParameters)
                 local_fault_data.active_faults &= ~BATT_HIGH_CURRENT;
             }
 
-            if (local_sensor_data.battery_voltage_reading > WARNING_BATTERY_CURRENT_HIGH) {
+            if (local_sensor_data.battery_current_reading > WARNING_BATTERY_CURRENT_HIGH) {
 
                 local_fault_data.active_warnings |= BATT_HIGH_CURRENT;
 
@@ -180,7 +180,7 @@ void fault_manager_task(void *pvParameters)
                 local_fault_data.active_faults &= ~BATT_LOW_CURRENT;
             }
 
-            if (local_sensor_data.battery_voltage_reading > WARNING_BATTERY_CURRENT_LOW) {
+            if (local_sensor_data.battery_current_reading < WARNING_BATTERY_CURRENT_LOW) {
 
                 local_fault_data.active_warnings |= BATT_LOW_CURRENT;
 
