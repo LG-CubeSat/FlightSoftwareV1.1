@@ -14,6 +14,7 @@
 #include "commands_health.h"
 #include "obc_log.h"
 #include "csp_commands.h"
+#include "eps_command_client.h"
 #include "ground_ack.h"
 #include "radio_uplink.h"
 
@@ -66,6 +67,16 @@ void commands_handle_radio_uplink(const uint8_t *buffer, int length) {
 
         // check if this command is intended for the OBC itself
         if (dest_addr == OBC_ADDRESS) {
+            if (payload_len >= sizeof(command_envelope_t)) {
+                command_envelope_t envelope;
+                memcpy(&envelope, payload, sizeof(envelope));
+                if (envelope.command_id == CMD_TAKE_PHOTO) {
+                    printf("[OBC RADIO RX] Uplink CMD_TAKE_PHOTO -> Forwarding to ROLE_MISSION\n");
+                    fflush(stdout);
+                    IPC_send(ROLE_MISSION, payload, payload_len);
+                } else {
+                    fprintf(stderr, "[OBC RADIO RX] Unknown OBC command ID: %u\n", envelope.command_id);
+                }
             if (envelope.command_id == CMD_TAKE_PHOTO) {
                 printf("[OBC RADIO RX] Uplink CMD_TAKE_PHOTO -> Forwarding to ROLE_MISSION\n");
                 fflush(stdout);
@@ -80,7 +91,20 @@ void commands_handle_radio_uplink(const uint8_t *buffer, int length) {
             return;
         }
 
-        // forward over CSP bus (I2C to ADCS)
+        if (dest_addr == EPS_ADDRESS && dest_port == EPS_CMD_PORT) {
+            eps_command_result_t result = eps_command_send(payload, payload_len);
+            printf("[OBC RADIO RX] EPS command: %s\n",
+                   eps_command_result_name(result));
+            fflush(stdout);
+            continue;
+        }
+
+        if (payload_len > CSP_BUFFER_SIZE) {
+            fprintf(stderr, "[OBC RADIO RX] Command exceeds CSP packet capacity\n");
+            continue;
+        }
+
+        // Forward other boards' commands using their existing path.
         csp_conn_t *conn = csp_connect(CSP_PRIO_NORM, dest_addr, dest_port, 1000, CSP_O_NONE);
         if (conn == NULL) {
             fprintf(stderr, "[OBC RADIO RX] Failed to connect to CSP node %u port %u\n", dest_addr, dest_port);
@@ -138,6 +162,9 @@ void commands_handle_radio_uplink(const uint8_t *buffer, int length) {
                     envelope.command_id, envelope.seq);
         }
         csp_close(conn);
+    }
+    return NULL;
+}
 
         downlink_ack(dest_addr, dest_port, envelope.command_id, envelope.seq, result);
 

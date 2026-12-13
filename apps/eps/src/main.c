@@ -6,8 +6,11 @@
 
 #include "tasks/housekeeping_task.h"
 #include "tasks/sensor_task.h"
+#include "communication/command_handler.h"
+
 #include "tasks/telemetry_task.h"
 #include "tasks/estimation_task.h"
+#include "tasks/fault_manager_task.h"
 
 #include "csp_network.h"
 #include "csp_commands.h"
@@ -29,7 +32,14 @@ int main(void)
 
     sensor_task_init();
 
+    fault_manager_task_init();
+
     telemetry_task_init();
+
+    if (xTelemetryHandle == NULL || eps_command_handler_init() != 0) {
+        fprintf(stderr, "[EPS] Communication startup failed.\n");
+        return 1;
+    }
     
     printf("[EPS] Starting FreeRTOS scheduler...\n\n");
     fflush(stdout);

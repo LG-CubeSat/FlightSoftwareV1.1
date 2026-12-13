@@ -54,6 +54,10 @@ typedef enum {
     THERMALS_WIRE_COMMAND_REQUEST_TELEMETRY = 81
 } thermals_wire_command_id_t;
 
+typedef enum {
+    EPS_WIRE_COMMAND_REQUEST_TELEMETRY = 90
+} eps_wire_command_id_t;
+
 // ------
 
 typedef enum {
@@ -120,5 +124,61 @@ typedef struct {
 typedef struct {
     uint8_t requester_addr; // e.g. ADCS_ADDRESS
 } time_sync_request_t;
+
+/* EPS -> OBC telemetry: current simulator payload. */
+typedef struct {
+    // Sensor snapshot identification.
+    uint32_t sensor_timestamp_ms;
+    uint32_t sensor_sequence;
+
+    // Validity.
+    uint32_t valid_sensor_mask;
+    uint32_t valid_estimation_mask;
+
+    // Sensor readings.
+    float solar_voltage_v;
+    float solar_current_a;
+    float solar_shunt_voltage_v;
+
+    float battery_voltage_v;
+    float battery_current_a;
+    float battery_shunt_voltage_v;
+    float battery_temperature_c;
+
+    // Estimation data.
+    float solar_power_w;
+    float battery_power_w;
+    float estimated_power_balance_w;
+
+    float battery_energy_in_wh;
+    float battery_energy_out_wh;
+    float estimated_state_of_charge_pct;
+
+    float average_solar_power_w;
+    float average_battery_current_a;
+
+    float estimated_time_to_empty_h;
+    float estimated_time_to_full_h;
+
+    // 1=charging, -1=discharging, 0=idle, 2=invalid.
+    int8_t state_of_flow;
+
+    // Estimation status metadata.
+    float uptime_min;
+    uint8_t valid_estimation_points;
+    uint8_t invalid_estimation_points;
+    float valid_estimation_points_pct;
+
+    // 0=ERR, 1=SAFE, 2=WARNING, 3=CRITICAL, 4=IDLE, 5=ECLIPSE, 6=NOMINAL, 7=NA.
+    uint8_t fault_current_state;
+    uint8_t fault_previous_state;
+    uint32_t fault_active_warnings;
+    uint32_t fault_active_faults;
+    // Uses sensor validity bit positions; set means unavailable for fault checks.
+    uint32_t fault_unavailable_sensor_mask;
+    uint32_t fault_time_in_state_ms;
+
+    
+} eps_telemetry_t;
 
 #endif

@@ -1,3 +1,4 @@
+
 # OS cruft
 .DS_Store
 **/.DS_Store
@@ -13,11 +14,10 @@ MakefileAGENTS.md
 AGENTS.md
 build-hw/
 .vscode/c_cpp_properties.json
-.vscode/c_cpp_properties.json
-.vscode/c_cpp_properties.json
 *.json
 build_hw/
 build-sim/
+libs/RadioHandler/
 
 # STM CubeIDE generate
 apps/adcs/Debug/
