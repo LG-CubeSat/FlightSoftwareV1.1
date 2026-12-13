@@ -504,7 +504,10 @@ void estimation_task(void *pvParameters)
             eps_fault_data_t fault = get_eps_fault_data();
 
             printf(
-                "\n** [EPS FAULT DATA] **\n"
+                "\n** [EPS DATA] **\n"
+
+                "-------------------\n"
+                "     FAULT DATA\n"
                 "-------------------\n"
                 "Current State: %u\n"
                 "Previous State: %u\n"
@@ -522,7 +525,6 @@ void estimation_task(void *pvParameters)
             );
 
               printf(
-                "\n** [EPS DATA] **\n"
                 "-------------------\n"
                 "   SYSTEM STATUS\n"
                 "-------------------\n"
