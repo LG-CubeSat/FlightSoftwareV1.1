@@ -196,6 +196,22 @@ void fault_manager_task(void *pvParameters)
             }
         }
 
+        // Select overall health after evaluating all monitored measurements.
+        if (local_fault_data.active_faults != 0U) {
+            local_fault_data.current_state = EPS_STATE_CRITICAL;
+        }
+        else if (!has_received_sensor_sample) {
+            local_fault_data.current_state = EPS_STATE_NA;
+        }
+        else if (local_fault_data.unavailable_sensor_mask != 0U) {
+            local_fault_data.current_state = EPS_STATE_ERR;
+        }
+        else if (local_fault_data.active_warnings != 0U) {
+            local_fault_data.current_state = EPS_STATE_WARNING;
+        }
+        else {
+            local_fault_data.current_state = EPS_STATE_NOMINAL;
+        }
 
         if (local_fault_data.current_state != state_before_checks) {
 
