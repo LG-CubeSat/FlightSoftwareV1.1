@@ -501,6 +501,26 @@ void estimation_task(void *pvParameters)
         if (++debug_counter >= 50U) {
             debug_counter = 0U;
 
+            eps_fault_data_t fault = get_eps_fault_data();
+
+            printf(
+                "\n** [EPS FAULT DATA] **\n"
+                "-------------------\n"
+                "Current State: %u\n"
+                "Previous State: %u\n"
+                "Active Warnings: %" PRIu32 "\n"
+                "Active Critical Faults: %" PRIu32 "\n"
+                "Unavailable Sensor Mask: %" PRIu32 "\n"
+                "Time in State: %" PRIu32 " ms\n"
+                "-------------------\n",
+                (unsigned)fault.current_state,
+                (unsigned)fault.previous_state,
+                fault.active_warnings,
+                fault.active_faults,
+                fault.unavailable_sensor_mask,
+                fault.time_spent_in_current_state_ms
+            );
+
               printf(
                 "\n** [EPS DATA] **\n"
                 "-------------------\n"
