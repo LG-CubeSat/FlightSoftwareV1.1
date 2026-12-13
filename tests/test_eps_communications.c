@@ -221,6 +221,18 @@ int main(void)
           latest.sensor_timestamp_ms > 0 && latest.valid_sensor_mask != 0);
     check("invalid estimate still reported as NaN", latest.state_of_flow == 1 &&
           isnan(latest.estimated_time_to_empty_h));
+    /* The default fake sensors are nominal; these are the shared state codes. */
+    check("fault current/previous states persisted", latest.fault_current_state == 6U &&
+          latest.fault_previous_state == 7U);
+    check("fault warning/critical masks persisted", latest.fault_active_warnings == 0U &&
+          latest.fault_active_faults == 0U);
+    check("fault measurements available", latest.fault_unavailable_sensor_mask == 0U);
+    check("fault state duration persisted", latest.fault_time_in_state_ms > 0U);
+    check("estimation status metadata persisted", latest.uptime_min > 0.0f &&
+          latest.valid_estimation_points <= 12U &&
+          latest.valid_estimation_points + latest.invalid_estimation_points == 12U &&
+          fabsf(latest.valid_estimation_points_pct -
+                (float)latest.valid_estimation_points / 12.0f * 100.0f) < 0.01f);
 
     check("OBC relay receives correlated ACK", request(90, 100, sizeof(command_envelope_t)) ==
           EPS_COMMAND_ACCEPTED);

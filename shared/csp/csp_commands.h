@@ -163,6 +163,15 @@ typedef struct {
     uint8_t invalid_estimation_points;
     float valid_estimation_points_pct;
 
+    // 0=ERR, 1=SAFE, 2=WARNING, 3=CRITICAL, 4=IDLE, 5=ECLIPSE, 6=NOMINAL, 7=NA.
+    uint8_t fault_current_state;
+    uint8_t fault_previous_state;
+    uint32_t fault_active_warnings;
+    uint32_t fault_active_faults;
+    // Uses sensor validity bit positions; set means unavailable for fault checks.
+    uint32_t fault_unavailable_sensor_mask;
+    uint32_t fault_time_in_state_ms;
+
     
 } eps_telemetry_t;
 

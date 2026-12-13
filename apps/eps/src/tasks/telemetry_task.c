@@ -116,6 +116,7 @@ void telemetry_task(void *pvParameters)
         // Get private snapshots.
         eps_sensor_data_t sensor = get_eps_sensor_data();
         eps_estimation_data_t estimate = get_eps_estimation_data();
+        eps_fault_data_t fault = get_eps_fault_data();
 
         // Build the report.
         eps_telemetry_t telemetry = {0};
@@ -160,6 +161,14 @@ void telemetry_task(void *pvParameters)
         telemetry.valid_estimation_points = estimate.valid_estimation_points;
         telemetry.invalid_estimation_points = estimate.invalid_estimation_points;
         telemetry.valid_estimation_points_pct = estimate.valid_estimation_points_pct;
+
+        // Report fault-manager decisions without changing them.
+        telemetry.fault_current_state = (uint8_t)fault.current_state;
+        telemetry.fault_previous_state = (uint8_t)fault.previous_state;
+        telemetry.fault_active_warnings = fault.active_warnings;
+        telemetry.fault_active_faults = fault.active_faults;
+        telemetry.fault_unavailable_sensor_mask = fault.unavailable_sensor_mask;
+        telemetry.fault_time_in_state_ms = fault.time_spent_in_current_state_ms;
 
         // Open a connection to the OBC's EPS telemetry port.
         csp_conn_t *connection = csp_connect(
